@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="ur">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Game Signal Generator — Frontend</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Custom CSS (kept small + polish) -->
+  <style>
+    :root {
+      --bg:#071027;
+      --card:#0b1a2b;
+      --muted:#9fb4c8;
+      --accent1:#60a5fa;
+      --accent2:#7c3aed;
+    }
+    body { background: linear-gradient(180deg,var(--bg), #021021 80%); color: #e6f0fb; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    .glass { background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border: 1px solid rgba(255,255,255,0.04); backdrop-filter: blur(6px) saturate(120%); border-radius: 12px; }
+    .btn-primary { background: linear-gradient(90deg,var(--accent1),var(--accent2)); color: white; box-shadow: 0 4px 18px rgba(124,58,237,0.18); }
+    .btn-ghost { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04); color: var(--muted); }
+    .history-item { border-radius:8px; padding:6px 10px; display:inline-flex; gap:8px; align-items:center; margin:4px; }
+    .big-chip { background: linear-gradient(90deg,#ff7a7a,#ffbaba); color:#2b0a0a; font-weight:600; }
+    .small-chip { background: linear-gradient(90deg,#84f59f,#0bb06b); color:#04230e; font-weight:600; }
+
+    /* simple responsive tweaks */
+    @media (max-width: 900px) {
+      .cols-responsive { grid-template-columns: 1fr !important; }
+    }
+
+    /* input range style */
+    input[type="range"] { -webkit-appearance: none; appearance: none; height:8px; border-radius:999px; background: linear-gradient(90deg,var(--accent1),var(--accent2)); outline:none; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width:18px; height:18px; border-radius:50%; background:white; box-shadow:0 3px 8px rgba(0,0,0,0.35); border:2px solid rgba(0,0,0,0.08); }
+  </style>
+</head>
+<body class="min-h-screen flex items-start justify-center p-6">
+
+  <div class="max-w-6xl w-full space-y-6">
+    <header class="flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-semibold">Game Signal Generator</h1>
+        <p class="text-sm text-slate-300">Frontend-only demo — login (password NP41), enter last results, press GO to get a signal, then mark Win/Loss.</p>
+      </div>
+      <div class="text-sm text-slate-400">Status: <span id="appStatus" class="font-medium">Offline</span></div>
+    </header>
+
+    <!-- MAIN GRID -->
+    <main class="glass p-5 grid grid-cols-2 gap-6 cols-responsive" style="grid-template-columns: 1fr 420px;">
+      <!-- LEFT: MAIN WORK AREA -->
+      <section class="space-y-4">
+        <!-- LOGIN -->
+        <div id="loginCard" class="p-4 bg-opacity-40 glass">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-slate-300">Automatic Frontend Login</div>
+              <div class="text-xs text-slate-400">Password required (admin only). Password is <strong>NP41</strong>.</div>
+            </div>
+            <div>
+              <button id="loginBtn" class="px-3 py-1 rounded btn-primary text-sm">Login</button>
+              <button id="logoutBtn" class="px-3 py-1 rounded btn-ghost text-sm hidden">Logout</button>
+            </div>
+          </div>
+          <div id="loginInputRow" class="mt-3 hidden">
+            <input id="passwordInput" type="password" placeholder="Enter password" class="w-64 px-3 py-2 rounded bg-slate-900 text-white"/>
+            <button id="passwordSubmit" class="ml-2 px-3 py-2 rounded btn-primary">Enter</button>
+            <div id="loginMsg" class="text-xs text-rose-400 ml-3"></div>
+          </div>
+        </div>
+
+        <!-- HISTORY / CONTROLS -->
+        <div class="p-4 glass">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-medium">History (latest 30)</h2>
+            <div class="text-xs text-slate-400">Saved in browser (localStorage)</div>
+          </div>
+
+          <div class="mt-3 flex flex-wrap gap-3 items-center">
+            <button id="btnBig" class="px-4 py-2 rounded big-chip">BIG</button>
+            <button id="btnSmall" class="px-4 py-2 rounded small-chip">SMALL</button>
+
+            <div class="ml-auto flex items-center gap-2">
+              <button id="undoBtn" class="px-3 py-1 rounded btn-ghost text-sm">Undo Last</button>
+              <button id="clearBtn" class="px-3 py-1 rounded btn-ghost text-sm">Clear</button>
+            </div>
+          </div>
+
+          <div id="historyWrap" class="mt-4 border-t border-slate-800 pt-3">
+            <div id="historyList" class="flex flex-wrap"></div>
+            <div class="mt-3 text-xs text-slate-400">Count: <span id="historyCount">0</span> / 30</div>
+          </div>
+        </div>
+
+        <!-- SIGNAL & RESULT -->
+        <div class="p-4 glass">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-medium">Signal Engine</h2>
+            <div class="text-xs text-slate-400">Pattern-based heuristic</div>
+          </div>
+
+          <div class="mt-3 space-y-3">
+            <div class="flex items-center gap-3">
+              <button id="goBtn" class="px-4 py-2 rounded btn-primary">GO (Generate Signal)</button>
+
+              <div id="cooldownBox" class="text-sm text-rose-400 hidden">Cooldown active: <span id="cooldownTimer">--:--</span></div>
+
+              <div class="ml-auto text-sm text-slate-400">Recent_losses: <span id="lossStreak">0</span></div>
+            </div>
+
+            <div id="signalCard" class="p-3 rounded hidden border border-slate-800 bg-opacity-30">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-xs text-slate-400">SYSTEM SIGNAL</div>
+                  <div id="signalText" class="text-2xl font-bold mt-1">—</div>
+                  <div class="text-xs text-slate-400 mt-1">Confidence: <span id="signalConf">—</span></div>
+                </div>
+
+                <div class="space-y-2 text-right">
+                  <div class="text-xs text-slate-300">After signal, mark outcome:</div>
+                  <div class="flex gap-2 mt-2">
+                    <button id="markWin" class="px-4 py-2 rounded bg-green-500 text-black font-semibold">WIN</button>
+                    <button id="markLoss" class="px-4 py-2 rounded bg-rose-500 text-white font-semibold">LOSS</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="text-xs text-slate-400">
+              Note: prediction is heuristic — it studies recent patterns (markov-like & counts). Use responsibly.
+            </div>
+          </div>
+        </div>
+
+        <!-- HISTORY LOG / EXPORT -->
+        <div class="p-4 glass">
+          <div class="flex items-center justify-between">
+            <h3 class="text-md font-medium">History Log / Export</h3>
+            <div class="text-xs text-slate-400">You can export or import session state</div>
+          </div>
+
+          <div class="mt-3 flex gap-2 items-center">
+            <button id="exportBtn" class="px-3 py-1 rounded btn-ghost text-sm">Export JSON</button>
+            <button id="importBtn" class="px-3 py-1 rounded btn-ghost text-sm">Import JSON</button>
+            <input id="importFile" type="file" accept="application/json" class="hidden"/>
+          </div>
+
+          <pre id="logArea" class="mt-3 p-3 bg-slate-900 rounded text-xs max-h-40 overflow-auto text-slate-300"></pre>
+        </div>
+      </section>
+
+      <!-- RIGHT: SIDEBAR -->
+      <aside class="space-y-4">
+        <div class="p-4 glass">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-sm text-slate-300">Session</div>
+              <div class="text-xs text-slate-400" id="sessionInfo">Not logged in</div>
+            </div>
+            <div>
+              <div class="text-xs text-slate-400">v1.0</div>
+            </div>
+          </div>
+
+          <div class="mt-3 space-y-2">
+            <div>
+              <label class="block text-xs text-slate-400">Auto-suggest rules</label>
+              <div class="text-xs text-slate-300">Heuristics: 3-gram pattern lookup → fallback to majority count → fallback to last-run-inversion.</div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-800"></div>
+
+            <div class="pt-2">
+              <label class="block text-xs text-slate-400">Settings</label>
+              <div class="mt-2 flex items-center gap-2">
+                <label class="text-xs text-slate-300">Max history</label>
+                <input id="maxHistory" type="number" min="10" max="100" value="30" class="w-20 px-2 py-1 rounded bg-slate-900 text-white text-sm" />
+              </div>
+
+              <div class="mt-2 flex items-center gap-2">
+                <label class="text-xs text-slate-300">Cooldown (sec)</label>
+                <input id="cooldownSec" type="number" min="10" max="600" value="180" class="w-24 px-2 py-1 rounded bg-slate-900 text-white text-sm" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-4 glass">
+          <div class="text-sm text-slate-300">Quick tips</div>
+          <ul class="text-xs mt-2 text-slate-400 space-y-1">
+            <li>1) Add exact last results using BIG/SMALL buttons.</li>
+            <li>2) Maintain at least 30 entries for better pattern analysis.</li>
+            <li>3) Use cooldown when three losses in a row.</li>
+          </ul>
+        </div>
+
+        <div class="p-4 glass text-xs text-slate-400">
+          <strong>Disclaimer:</strong> This is a frontend heuristic tool for testing only. No backend, no real guarantees.
+        </div>
+      </aside>
+    </main>
+
+    <footer class="text-xs text-slate-400 text-center">BUILD BY NOMAN ABBAS PHAPHRA ❤</footer>
+  </div>
+
+  <!-- JS -->
+  <script>
+  /* --------------------------
+     Simple frontend-only app
+     -------------------------- */
+
+  // DOM refs
+  const appStatus = document.getElementById('appStatus');
+  const loginBtn = document.getElementById('loginBtn');
+  const logoutBtn = document.getElementById('logoutBtn');
+  const loginInputRow = document.getElementById('loginInputRow');
+  const passwordInput = document.getElementById('passwordInput');
+  const passwordSubmit = document.getElementById('passwordSubmit');
+  const loginMsg = document.getElementById('loginMsg');
+  const sessionInfo = document.getElementById('sessionInfo');
+
+  const btnBig = document.getElementById('btnBig');
+  const btnSmall = document.getElementById('btnSmall');
+  const historyList = document.getElementById('historyList');
+  const historyCount = document.getElementById('historyCount');
+  const undoBtn = document.getElementById('undoBtn');
+  const clearBtn = document.getElementById('clearBtn');
+
+  const goBtn = document.getElementById('goBtn');
+  const signalCard = document.getElementById('signalCard');
+  const signalText = document.getElementById('signalText');
+  const signalConf = document.getElementById('signalConf');
+  const markWin = document.getElementById('markWin');
+  const markLoss = document.getElementById('markLoss');
+  const lossStreakEl = document.getElementById('lossStreak');
+
+  const exportBtn = document.getElementById('exportBtn');
+  const importBtn = document.getElementById('importBtn');
+  const importFile = document.getElementById('importFile');
+  const logArea = document.getElementById('logArea');
+
+  const maxHistoryInput = document.getElementById('maxHistory');
+  const cooldownSecInput = document.getElementById('cooldownSec');
+  const cooldownBox = document.getElementById('cooldownBox');
+  const cooldownTimer = document.getElementById('cooldownTimer');
+
+  // Config
+  const ADMIN_PASSWORD = 'NP41'; // keep secret offline
+  let state = {
+    loggedIn: false,
+    user: null,
+    history: [], // array of 'BIG' or 'SMALL', oldest->newest
+    lossStreak: 0,
+    cooldownUntil: 0
+  };
+
+  // LocalStorage key
+  const STORAGE_KEY = 'signalGen_v1_state';
+
+  // Utilities
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    updateLog();
+  }
+  function loadState() {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        state = Object.assign(state, parsed);
+      } catch (e) {
+        console.warn('Failed to parse state', e);
+      }
+    }
+  }
+
+  function formatTimeLeft(ms) {
+    const s = Math.ceil(ms/1000);
+    const mm = Math.floor(s/60).toString().padStart(2,'0');
+    const ss = (s%60).toString().padStart(2,'0');
+    return mm + ':' + ss;
+  }
+
+  // UI updates
+  function refreshUI() {
+    appStatus.textContent = state.loggedIn ? 'Online (Admin)' : 'Locked';
+    sessionInfo.textContent = state.loggedIn ? 'Admin logged in' : 'Not logged in';
+    loginBtn.classList.toggle('hidden', state.loggedIn);
+    logoutBtn.classList.toggle('hidden', !state.loggedIn);
+    loginInputRow.classList.toggle('hidden', state.loggedIn);
+
+    // history chips
+    const maxH = Number(maxHistoryInput.value) || 30;
+    // trim
+    if (state.history.length > maxH) state.history = state.history.slice(state.history.length - maxH);
+    historyList.innerHTML = '';
+    state.history.forEach((v, idx) => {
+      const el = document.createElement('div');
+      el.className = 'history-item ' + (v === 'BIG' ? 'big-chip' : 'small-chip');
+      el.title = `#${idx+1}`;
+      el.textContent = v;
+      historyList.appendChild(el);
+    });
+    historyCount.textContent = state.history.length;
+
+    // loss streak
+    document.getElementById('lossStreak').textContent = state.lossStreak;
+
+    // cooldown
+    const now = Date.now();
+    if (state.cooldownUntil && state.cooldownUntil > now) {
+      cooldownBox.classList.remove('hidden');
+      cooldownTimer.textContent = formatTimeLeft(state.cooldownUntil - now);
+      goBtn.disabled = true;
+      goBtn.classList.add('opacity-60','cursor-not-allowed');
+    } else {
+      cooldownBox.classList.add('hidden');
+      goBtn.disabled = false;
+      goBtn.classList.remove('opacity-60','cursor-not-allowed');
+    }
+
+    // log
+    updateLog();
+  }
+
+  // Log area summarizing state
+  function updateLog() {
+    const obj = {
+      loggedIn: state.loggedIn,
+      historyCount: state.history.length,
+      last5: state.history.slice(Math.max(0,state.history.length-5)),
+      lossStreak: state.lossStreak,
+      cooldownUntil: state.cooldownUntil
+    };
+    logArea.textContent = JSON.stringify(obj, null, 2);
+  }
+
+  // Init
+  loadState();
+  refreshUI();
+
+  // LOGIN flow
+  loginBtn.addEventListener('click', () => {
+    loginInputRow.classList.toggle('hidden', false);
+    passwordInput.focus();
+  });
+  passwordSubmit.addEventListener('click', attemptLogin);
+  passwordInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') attemptLogin(); });
+
+  function attemptLogin() {
+    const v = passwordInput.value.trim();
+    if (!v) {
+      loginMsg.textContent = 'Password required';
+      return;
+    }
+    if (v === ADMIN_PASSWORD) {
+      state.loggedIn = true;
+      state.user = 'admin';
+      loginMsg.textContent = '';
+      passwordInput.value = '';
+      saveState();
+      refreshUI();
+      alert('Logged in as admin.');
+    } else {
+      loginMsg.textContent = 'Wrong password';
+    }
+  }
+
+  logoutBtn.addEventListener('click', () => {
+    if (!confirm('Logout?')) return;
+    state.loggedIn = false;
+    state.user = null;
+    saveState();
+    refreshUI();
+  });
+
+  // HISTORY controls
+  function pushHistory(val) {
+    if (!state.loggedIn) { alert('Login required (admin)'); return; }
+    const maxH = Number(maxHistoryInput.value) || 30;
+    state.history.push(val);
+    if (state.history.length > maxH) state.history = state.history.slice(state.history.length - maxH);
+    saveState();
+    refreshUI();
+  }
+
+  btnBig.addEventListener('click', () => pushHistory('BIG'));
+  btnSmall.addEventListener('click', () => pushHistory('SMALL'));
+  undoBtn.addEventListener('click', () => {
+    if (!state.loggedIn) { alert('Login required'); return; }
+    state.history.pop();
+    saveState();
+    refreshUI();
+  });
+  clearBtn.addEventListener('click', () => {
+    if (!state.loggedIn) { alert('Login required'); return; }
+    if (!confirm('Clear history?')) return;
+    state.history = [];
+    state.lossStreak = 0;
+    state.cooldownUntil = 0;
+    saveState();
+    refreshUI();
+  });
+
+  // SIGNAL generation logic (heuristic)
+  // Approach:
+  // 1) Try pattern lookup: consider last N-gram (default 3). For each occurrence of that N-gram in history, check what followed it; pick most common follower.
+  // 2) If not enough pattern data, fallback to majority count (BIG vs SMALL) in last window.
+  // 3) If nearly equal, fallback to last-run inversion (if last run length >=3, predict opposite), else random biased by history.
+  function generateSignal() {
+    const hist = state.history.slice(); // oldest->newest
+    const n = Math.min(3, Math.floor(hist.length/4) || 3); // try 3-gram if possible
+    let candidate = null;
+    let confidence = 0;
+
+    // Pattern lookup
+    if (hist.length >= n+1) {
+      const lastPattern = hist.slice(hist.length - n).join('|');
+      const followers = { BIG:0, SMALL:0 };
+      for (let i=0; i+ n < hist.length; i++) {
+        const seg = hist.slice(i, i+n).join('|');
+        if (seg === lastPattern) {
+          const next = hist[i+n];
+          followers[next] = (followers[next]||0) + 1;
+        }
+      }
+      const totalFollowers = followers.BIG + followers.SMALL;
+      if (totalFollowers > 0) {
+        candidate = followers.BIG >= followers.SMALL ? 'BIG' : 'SMALL';
+        confidence = Math.max(30, Math.round( (Math.max(followers.BIG, followers.SMALL)/totalFollowers) * 100 ));
+        return { candidate, confidence, reason: 'pattern' };
+      }
+    }
+
+    // majority count in last window (up to maxHistory)
+    if (hist.length > 0) {
+      const counts = { BIG:0, SMALL:0 };
+      const window = hist.slice(Math.max(0, hist.length - (Number(maxHistoryInput.value)||30)));
+      window.forEach(k => counts[k] = (counts[k]||0) + 1);
+      const total = counts.BIG + counts.SMALL;
+      if (total > 0) {
+        const diff = Math.abs(counts.BIG - counts.SMALL);
+        if (diff >= Math.ceil(total * 0.12)) { // 12% threshold to consider meaningful
+          candidate = counts.BIG > counts.SMALL ? 'BIG' : 'SMALL';
+          confidence = Math.min(85, Math.round((diff/total)*100 + 40)); // scale
+          return { candidate, confidence, reason: 'majority' };
+        }
+      }
+    }
+
+    // run-length heuristic: if last run >=3 predict opposite with medium confidence
+    if (hist.length >= 3) {
+      let last = hist[hist.length-1];
+      let run = 1;
+      for (let i=hist.length-2; i>=0; i--) {
+        if (hist[i] === last) run++;
+        else break;
+      }
+      if (run >= 3) {
+        candidate = (last === 'BIG') ? 'SMALL' : 'BIG';
+        confidence = 55;
+        return { candidate, confidence, reason: 'run-inversion' };
+      }
+    }
+
+    // fallback: slight bias to most recent element (or random)
+    if (hist.length > 0) {
+      const last = hist[hist.length-1];
+      candidate = last; // predict continuation
+      confidence = 40;
+    } else {
+      candidate = Math.random() > 0.5 ? 'BIG' : 'SMALL';
+      confidence = 35;
+    }
+    return { candidate, confidence, reason: 'fallback' };
+  }
+
+  // GO button
+  goBtn.addEventListener('click', () => {
+    const now = Date.now();
+    if (state.cooldownUntil && state.cooldownUntil > now) {
+      alert('Cooldown active. Wait ' + formatTimeLeft(state.cooldownUntil - now));
+      return;
+    }
+    if (!state.loggedIn) { alert('Admin login required'); return; }
+    if (state.history.length < 3) {
+      if (!confirm('History is short (<3). Generate anyway?')) return;
+    }
+
+    const sig = generateSignal();
+    signalCard.classList.remove('hidden');
+    signalText.textContent = sig.candidate;
+    signalConf.textContent = sig.confidence + '%  (' + sig.reason + ')';
+
+    // store current signal in temporary area
+    state.pendingSignal = { candidate: sig.candidate, confidence: sig.confidence, generatedAt: Date.now(), reason: sig.reason };
+    saveState();
+    refreshUI();
+    // Scroll into view maybe
+    signalCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // When user marks WIN or LOSS
+  markWin.addEventListener('click', () => {
+    if (!state.pendingSignal) { alert('No active signal. Press GO first.'); return; }
+    // if signal was candidate X and it was win, we append same value to history
+    state.history.push(state.pendingSignal.candidate);
+    state.lossStreak = 0;
+    state.pendingSignal = null;
+    saveState();
+    refreshUI();
+  });
+
+  markLoss.addEventListener('click', () => {
+    if (!state.pendingSignal) { alert('No active signal. Press GO first.'); return; }
+    // Loss means actual outcome was opposite of candidate
+    const actual = (state.pendingSignal.candidate === 'BIG') ? 'SMALL' : 'BIG';
+    state.history.push(actual);
+    state.lossStreak = (state.lossStreak || 0) + 1;
+    state.pendingSignal = null;
+
+    // if 3 consecutive losses -> set cooldown
+    const cooldownSec = Math.max(10, Number(cooldownSecInput.value) || 180);
+    if (state.lossStreak >= 3) {
+      state.cooldownUntil = Date.now() + (cooldownSec * 1000);
+      alert('Warning: 3 losses in a row. Cooldown for ' + cooldownSec + ' seconds activated.');
+    }
+    saveState();
+    refreshUI();
+  });
+
+  // global timer to update cooldown UI
+  setInterval(() => {
+    if (state.cooldownUntil && state.cooldownUntil <= Date.now()) {
+      // cooldown ended
+      state.cooldownUntil = 0;
+      state.lossStreak = 0; // reset after cooldown
+      saveState();
+    }
+    refreshUI();
+  }, 1000);
+
+  // Export / Import
+  exportBtn.addEventListener('click', () => {
+    const data = JSON.stringify(state, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'signalGen_export.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  importBtn.addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const rdr = new FileReader();
+    rdr.onload = () => {
+      try {
+        const parsed = JSON.parse(rdr.result);
+        if (!confirm('Importing will overwrite local session. Continue?')) return;
+        state = Object.assign({
+          loggedIn: false, user:null, history:[], lossStreak:0, cooldownUntil:0
+        }, parsed);
+        saveState();
+        refreshUI();
+        alert('Import complete.');
+      } catch (err) {
+        alert('Invalid JSON file.');
+      }
+    };
+    rdr.readAsText(f);
+  });
+
+  // keep UI reactive to settings change
+  maxHistoryInput.addEventListener('change', () => { saveState(); refreshUI(); });
+  cooldownSecInput.addEventListener('change', () => { saveState(); refreshUI(); });
+
+  // On first load, set appStatus
+  if (state.loggedIn) {
+    appStatus.textContent = 'Online (Admin)';
+  } else {
+    appStatus.textContent = 'Locked';
+  }
+
+  // Save periodically as safety
+  setInterval(() => saveState(), 5000);
+
+  // initial log
+  updateLog();
+
+  </script>
+</body>
+</html>
